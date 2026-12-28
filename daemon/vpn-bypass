@@ -16,6 +16,7 @@ import sys
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 STATE = "/var/db/vpn-bypass.state"
+SOURCE = STATE + ".source"
 DRY = "--check" in sys.argv
 
 
@@ -82,6 +83,14 @@ def read_nets(path):
     return nets
 
 
+def source_address(iface):
+    for line in sh("/sbin/ifconfig", iface).splitlines():
+        fields = line.split()
+        if fields[:1] == ["inet"] and len(fields) > 1:
+            return fields[1]
+    return None
+
+
 def main():
     if not ARGS:
         sys.exit("usage: vpn-bypass /path/to/bypass-cidrs.txt [--check]")
@@ -94,9 +103,18 @@ def main():
             run("/sbin/route", "-n", "delete", "-net", str(n))
 
     if gw:
+        # macOS может оставить у маршрута старый исходный IP после смены DHCP-адреса,
+        # даже если интерфейс и шлюз остались прежними.
+        source = source_address(iface)
+        try:
+            with open(SOURCE) as f:
+                previous = f.read().strip()
+        except FileNotFoundError:
+            previous = ""
+        renew = source is not None and source != previous
         table, cloned = routes()
         for n in want:
-            if table.get(n) != (gw, iface):
+            if renew or table.get(n) != (gw, iface):
                 run("/sbin/route", "-n", "delete", "-net", str(n))
                 run("/sbin/route", "-n", "add", "-net", str(n), gw)
 
@@ -111,6 +129,9 @@ def main():
                 run("/sbin/route", "-n", "delete", dest)
 
     if not DRY:
+        if gw and renew:
+            with open(SOURCE, "w") as f:
+                f.write(source + "\n")
         with open(STATE, "w") as f:
             f.write("".join(f"{n}\n" for n in want))
 

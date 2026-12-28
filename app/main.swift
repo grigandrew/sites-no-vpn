@@ -340,7 +340,7 @@ final class Model: ObservableObject {
     func uninstall() {
         let cmd = legacyCleanup + "launchctl bootout system/\(daemonLabel) 2>/dev/null; rm -f \(installedPlist); "
             + "for n in $(cat /var/db/vpn-bypass.state 2>/dev/null); do route -n delete -net $n; done; "
-            + "rm -f \(installedDaemon) /var/db/vpn-bypass.state; true"
+            + "rm -f \(installedDaemon) /var/db/vpn-bypass.state /var/db/vpn-bypass.state.source; true"
         _ = runAdmin(cmd)
         refresh()
     }
